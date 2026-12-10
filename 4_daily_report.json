@@ -1,0 +1,191 @@
+{
+  "name": "4 - Daily Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "891e0a26-4abc-442b-90f6-246413759f33",
+      "name": "Daily 8 AM IST Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "7b7722ed-d6c9-453e-89ae-b8734e2d48fd",
+      "name": "Get All Members",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });\nconst rows = $input\n  .all()\n  .map((i) => i.json)\n  .filter((r) => r.member_id);\n\nconst active = rows.filter((r) => r.expiry_date && r.expiry_date >= today);\nconst expired = rows.filter((r) => r.expiry_date && r.expiry_date < today);\nconst pending = rows.filter((r) => r.payment_status === 'Pending');\n\nconst names = (list) =>\n  list.length ? list.map((r) => r.name).join(', ') : 'None';\n\nconst text = [\n  `Gym Daily Report (${today})`,\n  `Active Members: ${active.length}`,\n  `Expired Memberships: ${expired.length} (${names(expired)})`,\n  `Pending Payments: ${pending.length} (${names(pending)})`,\n].join('\\n');\n\nreturn [\n  {\n    json: {\n      date: today,\n      active: active.length,\n      expired: expired.length,\n      pending: pending.length,\n      expired_names: names(expired),\n      pending_names: names(pending),\n      text,\n    },\n  },\n];"
+      },
+      "id": "77df7db2-f187-45d0-839a-ccd939add178",
+      "name": "Aggregate Daily Metrics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "owner@example.com",
+        "subject": "=Gym Daily Report - {{ $json.date }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {}
+      },
+      "id": "5c6b58a2-5fa2-4f61-bee2-93883f6a8f81",
+      "name": "Send Owner Email Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        920,
+        220
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "REPLACE_WITH_WHATSAPP_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "91XXXXXXXXXX",
+        "template": "gym_daily_owner_report_utility",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "parameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $json.date }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ String($json.active) }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ String($json.expired) }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ String($json.pending) }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "e51d3e61-e91b-4459-be65-8e07c39d4438",
+      "name": "Send Owner WhatsApp Summary (Optional)",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        920,
+        420
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_WITH_WHATSAPP_CREDENTIAL_ID",
+          "name": "WhatsApp Business Cloud account"
+        }
+      },
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Daily 8 AM IST Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get All Members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get All Members": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Daily Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Daily Metrics": {
+      "main": [
+        [
+          {
+            "node": "Send Owner Email Report",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Owner WhatsApp Summary (Optional)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID"
+  },
+  "tags": []
+}

@@ -1,0 +1,274 @@
+{
+  "name": "1 - New Member Entry",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Gym Registration",
+        "formDescription": "Register a new gym member. All dates are stored in YYYY-MM-DD (IST).",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Phone",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Plan",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Monthly"
+                  },
+                  {
+                    "option": "Quarterly"
+                  },
+                  {
+                    "option": "Half-yearly"
+                  },
+                  {
+                    "option": "Yearly"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Fee",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Start Date",
+              "fieldType": "date",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "WhatsApp Opt-In",
+              "fieldType": "checkbox",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "I agree to receive membership updates and renewal reminders on WhatsApp"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7d682fb8-fb93-4b3c-b107-befced76e773",
+      "name": "Gym Registration Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "859b325e-b60a-4030-8a00-dbb9cd82cd06"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const planMonths = {\n  'Monthly': 1,\n  'Quarterly': 3,\n  'Half-yearly': 6,\n  'Yearly': 12,\n};\n\nfunction addMonths(isoDate, months) {\n  const [y, m, d] = isoDate.split('-').map(Number);\n  const total = (m - 1) + months;\n  const ny = y + Math.floor(total / 12);\n  const nm = total % 12;\n  const lastDay = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();\n  const nd = Math.min(d, lastDay);\n  return (\n    ny +\n    '-' +\n    String(nm + 1).padStart(2, '0') +\n    '-' +\n    String(nd).padStart(2, '0')\n  );\n}\n\nreturn $input.all().map((item, idx) => {\n  const f = item.json;\n  let phone = String(f['Phone'] || '').replace(/\\D/g, '');\n  if (phone.length === 10) {\n    phone = '91' + phone;\n  }\n\n  const plan = f['Plan'] || 'Monthly';\n  const months = planMonths[plan] || 1;\n  const start = String(f['Start Date'] || '').slice(0, 10);\n\n  const rawOptIn = f['WhatsApp Opt-In'];\n  const optedIn = Array.isArray(rawOptIn)\n    ? rawOptIn.length > 0\n    : rawOptIn === true ||\n      String(rawOptIn).toLowerCase() === 'true' ||\n      String(rawOptIn).toLowerCase().startsWith('yes');\n\n  return {\n    json: {\n      member_id: 'GYM-' + String(Date.now() + idx).slice(-6),\n      name: String(f['Name'] || '').trim(),\n      phone,\n      plan,\n      plan_months: months,\n      fee: Number(f['Fee'] || 0),\n      start_date: start,\n      expiry_date: addMonths(start, months),\n      payment_status: 'Pending',\n      last_payment_date: '',\n      last_reminder_date: '',\n      last_payment_ref: '',\n      whatsapp_opt_in: optedIn ? 'Yes' : 'No',\n    },\n  };\n});"
+      },
+      "id": "e53a250f-2b3b-4d22-8960-5a8c3163786c",
+      "name": "Format Member & Compute Expiry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "member_id": "={{ $json.member_id }}",
+            "name": "={{ $json.name }}",
+            "phone": "={{ $json.phone }}",
+            "plan": "={{ $json.plan }}",
+            "plan_months": "={{ $json.plan_months }}",
+            "fee": "={{ $json.fee }}",
+            "start_date": "={{ $json.start_date }}",
+            "expiry_date": "={{ $json.expiry_date }}",
+            "payment_status": "={{ $json.payment_status }}",
+            "last_payment_date": "={{ $json.last_payment_date }}",
+            "last_reminder_date": "={{ $json.last_reminder_date }}",
+            "last_payment_ref": "={{ $json.last_payment_ref }}"
+          },
+          "matchingColumns": [
+            "phone"
+          ]
+        },
+        "options": {}
+      },
+      "id": "6247082b-6440-48dd-8807-104c3bdd6fbd",
+      "name": "Upsert Member in Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "d400ecf7-e982-4f3e-b3f5-eb9587ba5edb",
+              "leftValue": "={{ $('Format Member & Compute Expiry').item.json.whatsapp_opt_in }}",
+              "rightValue": "Yes",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "aaaa140f-7efe-4b22-850b-dbc9a8dccfe3",
+      "name": "Check WhatsApp Opt-In",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "REPLACE_WITH_WHATSAPP_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $('Format Member & Compute Expiry').item.json.phone }}",
+        "template": "gym_welcome_utility",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "parameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $('Format Member & Compute Expiry').item.json.name }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $('Format Member & Compute Expiry').item.json.plan }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $('Format Member & Compute Expiry').item.json.expiry_date }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "e8a60afe-c488-4c80-a9bb-b60de71a087e",
+      "name": "Send Welcome Template",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        220
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_WITH_WHATSAPP_CREDENTIAL_ID",
+          "name": "WhatsApp Business Cloud account"
+        }
+      },
+      "continueOnFail": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Gym Registration Form": {
+      "main": [
+        [
+          {
+            "node": "Format Member & Compute Expiry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Member & Compute Expiry": {
+      "main": [
+        [
+          {
+            "node": "Upsert Member in Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Member in Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Check WhatsApp Opt-In",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check WhatsApp Opt-In": {
+      "main": [
+        [
+          {
+            "node": "Send Welcome Template",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID"
+  },
+  "tags": []
+}

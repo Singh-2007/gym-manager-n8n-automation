@@ -1,0 +1,397 @@
+{
+  "name": "3 - Payment Update",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "razorpay-payment-webhook",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "a16c1fa0-5a65-4fc2-8290-fc633a07b73b",
+      "name": "Razorpay Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        200
+      ],
+      "webhookId": "e1886fab-cb4b-4f56-a4aa-8ac1934440e9"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "binaryData": true,
+        "dataPropertyName": "data",
+        "secret": "REPLACE_WITH_RAZORPAY_WEBHOOK_SECRET",
+        "encoding": "hex"
+      },
+      "id": "fcd4aed3-0b34-4704-8360-71ba1508ff77",
+      "name": "Verify Razorpay HMAC",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        440,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "175d2418-6783-4db5-88c6-09de2eb3b8e0",
+              "leftValue": "={{ $json.data }}",
+              "rightValue": "={{ $('Razorpay Webhook').item.json.headers['x-razorpay-signature'] }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "79d4361a-be7a-4598-866d-e6fd2fd54b75",
+              "leftValue": "={{ $('Razorpay Webhook').item.json.body.event }}",
+              "rightValue": "payment_link.paid",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7ecc4d5a-5ee5-43a5-93c7-1eb1c35eebf5",
+      "name": "Check Signature & Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const b = $input.first().json.body || {};\nconst e = b.payload?.payment_link?.entity;\n\nif (!e || !e.reference_id) {\n  return [];\n}\n\nreturn [\n  {\n    json: {\n      event: b.event,\n      member_id: e.reference_id,\n      link_id: e.id,\n      amount_paid: (e.amount_paid || 0) / 100,\n    },\n  },\n];"
+      },
+      "id": "7930022e-bc9d-4fdf-9cf8-0d82d62ae3c3",
+      "name": "Extract Payment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "member_id",
+              "lookupValue": "={{ $json.member_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7b32df3a-3e32-47c5-b8e5-6f7d0ebc9629",
+      "name": "Get Member by ID",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        140
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "formTitle": "Record Payment",
+        "formDescription": "Manually record a Cash or UPI gym payment.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Phone",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Amount",
+              "fieldType": "number",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Payment Mode",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Cash"
+                  },
+                  {
+                    "option": "UPI"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "075d1326-f771-4034-9a20-0261e085656d",
+      "name": "Record Payment Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        480
+      ],
+      "webhookId": "842702f0-f652-419c-afc0-c61407629709"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const f = $input.first().json;\nlet phone = String(f['Phone'] || '').replace(/\\D/g, '');\nif (phone.length === 10) {\n  phone = '91' + phone;\n}\n\nreturn [\n  {\n    json: {\n      phone,\n      amount: Number(f['Amount'] || 0),\n      mode: f['Payment Mode'] || 'Cash',\n    },\n  },\n];"
+      },
+      "id": "f44f3396-42a3-48ce-8485-c97da3775bb7",
+      "name": "Normalize Manual Phone",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "phone",
+              "lookupValue": "={{ $json.phone }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "68878446-55ea-4418-a180-37ba2952cfb4",
+      "name": "Get Member by Phone",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        480
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function addMonths(isoDate, months) {\n  const [y, m, d] = isoDate.split('-').map(Number);\n  const total = (m - 1) + months;\n  const ny = y + Math.floor(total / 12);\n  const nm = total % 12;\n  const lastDay = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();\n  const nd = Math.min(d, lastDay);\n  return (\n    ny +\n    '-' +\n    String(nm + 1).padStart(2, '0') +\n    '-' +\n    String(nd).padStart(2, '0')\n  );\n}\n\nconst row = $input.first().json;\nif (!row || !row.member_id) {\n  return [];\n}\n\nlet paymentRef = 'manual-' + Date.now();\ntry {\n  const pay = $('Extract Payment').first().json;\n  if (pay && pay.link_id) {\n    paymentRef = pay.link_id;\n  }\n} catch (err) {\n  // Triggered via Cash/UPI fallback form\n}\n\n// Idempotency guard against duplicate Razorpay webhook deliveries\nif (row.last_payment_ref && row.last_payment_ref === paymentRef) {\n  return [];\n}\n\nconst today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });\nconst firstPayment = !row.last_payment_date;\nconst base = row.expiry_date && row.expiry_date > today ? row.expiry_date : today;\nconst newExpiry = firstPayment\n  ? row.expiry_date\n  : addMonths(base, Number(row.plan_months || 1));\n\nreturn [\n  {\n    json: {\n      member_id: row.member_id,\n      payment_status: 'Paid',\n      last_payment_date: today,\n      expiry_date: newExpiry,\n      last_payment_ref: paymentRef,\n    },\n  },\n];"
+      },
+      "id": "dbf33d51-a63b-4fad-b797-5c940f61333d",
+      "name": "Compute New Expiry",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Members",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "member_id": "={{ $json.member_id }}",
+            "payment_status": "={{ $json.payment_status }}",
+            "last_payment_date": "={{ $json.last_payment_date }}",
+            "expiry_date": "={{ $json.expiry_date }}",
+            "last_payment_ref": "={{ $json.last_payment_ref }}"
+          },
+          "matchingColumns": [
+            "member_id"
+          ]
+        },
+        "options": {}
+      },
+      "id": "6a9d0f6b-d65e-4395-8ecb-268b6459403e",
+      "name": "Update Member Payment",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1560,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Razorpay Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Razorpay HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Razorpay HMAC": {
+      "main": [
+        [
+          {
+            "node": "Check Signature & Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Signature & Event": {
+      "main": [
+        [
+          {
+            "node": "Extract Payment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Extract Payment": {
+      "main": [
+        [
+          {
+            "node": "Get Member by ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Member by ID": {
+      "main": [
+        [
+          {
+            "node": "Compute New Expiry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Payment Form": {
+      "main": [
+        [
+          {
+            "node": "Normalize Manual Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Manual Phone": {
+      "main": [
+        [
+          {
+            "node": "Get Member by Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Member by Phone": {
+      "main": [
+        [
+          {
+            "node": "Compute New Expiry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute New Expiry": {
+      "main": [
+        [
+          {
+            "node": "Update Member Payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID"
+  },
+  "tags": []
+}
